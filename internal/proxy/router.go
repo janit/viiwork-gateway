@@ -265,8 +265,15 @@ func hasPrefixFold(s, prefix string) bool {
 func isInferencePath(p string) bool {
 	return p == meshapi.PathChatCompletions ||
 		p == meshapi.PathCompletions ||
-		p == meshapi.PathEmbeddings
+		p == meshapi.PathEmbeddings ||
+		p == pathMessages
 }
+
+// pathMessages is Anthropic's Messages API, which viiwork nodes serve from
+// v2.15.0 (for Claude Code). The body names its model in the same "model"
+// field, so it is routed, rate limited and capped exactly like a chat
+// completion. Not a meshapi constant: it is a client dialect, not mesh wire.
+const pathMessages = "/v1/messages"
 
 // rewritePath returns a request that will be forwarded to the node as path p,
 // leaving r itself untouched. The copy matters: the access log wraps this

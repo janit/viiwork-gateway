@@ -144,6 +144,7 @@ func TestIsPowerPath(t *testing.T) {
 		{"/v1/power/status", false},
 		{"/v1/models", false},
 		{"/v1/chat/completions", false},
+		{"/v1/messages", false},
 		{"/mesh", false},
 	}
 	for _, c := range cases {
@@ -477,5 +478,18 @@ func TestRouterPreservesQueryOnModelRoutedPath(t *testing.T) {
 	}
 	if want := "/v1/chat/completions?host=gb2"; seen != want {
 		t.Errorf("node saw %q, want %q", seen, want)
+	}
+}
+
+func TestIsInferencePathMessages(t *testing.T) {
+	for _, p := range []string{"/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/messages"} {
+		if !isInferencePath(p) {
+			t.Errorf("%s is not routed by model", p)
+		}
+	}
+	for _, p := range []string{"/v1/messages/count_tokens", "/v1/models", "/v1/message"} {
+		if isInferencePath(p) {
+			t.Errorf("%s is routed by model", p)
+		}
 	}
 }

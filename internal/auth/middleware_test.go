@@ -34,6 +34,7 @@ type echoHandler struct {
 	called bool
 	label  string
 	auth   string
+	apiKey string
 	cookie string
 	query  string
 }
@@ -42,6 +43,7 @@ func (e *echoHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.called = true
 	e.label = LabelFromContext(r.Context())
 	e.auth = r.Header.Get("Authorization")
+	e.apiKey = r.Header.Get("X-Api-Key")
 	e.cookie = r.Header.Get("Cookie")
 	e.query = r.URL.RawQuery
 	w.WriteHeader(http.StatusOK)
@@ -347,5 +349,59 @@ func TestContextWithLabelUsesTheSameKeyAsTheMiddleware(t *testing.T) {
 	}
 	if got := LabelFromContext(ContextWithLabel(context.Background(), seen)); got != seen {
 		t.Fatalf("setter and middleware disagree: %q vs %q", got, seen)
+	}
+}
+
+// Anthropic's SDKs send the key as x-api-key; it is the same key, accepted
+// the same way, and never forwarded.
+func TestAPIKeyHeaderAccepted(t *testing.T) {
+	m := testMiddleware(t)
+	next := &echoHandler{}
+	req := httptest.NewRequest("POST", "/v1/messages", nil)
+	req.Header.Set("X-Api-Key", testKey)
+	rec := httptest.NewRecorder()
+
+	m.Wrap(next).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK || !next.called || next.label != "janit" {
+		t.Fatalf("status %d, called %v, label %q", rec.Code, next.called, next.label)
+	}
+	if next.apiKey != "" {
+		t.Errorf("x-api-key forwarded upstream: %q", next.apiKey)
+	}
+}
+
+func TestAPIKeyHeaderRejected(t *testing.T) {
+	m := testMiddleware(t)
+	next := &echoHandler{}
+	req := httptest.NewRequest("POST", "/v1/messages", nil)
+	req.Header.Set("X-Api-Key", "wrong-key-wrong-key-wrong")
+	req.Header.Set("Accept", "text/html")
+	rec := httptest.NewRecorder()
+
+	m.Wrap(next).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized || next.called {
+		t.Fatalf("status %d, called %v", rec.Code, next.called)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Errorf("Content-Type = %q, want JSON for an API caller", ct)
+	}
+}
+
+// Authorization decides when both are sent: a valid x-api-key does not rescue
+// an invalid bearer.
+func TestBearerWinsOverAPIKey(t *testing.T) {
+	m := testMiddleware(t)
+	next := &echoHandler{}
+	req := httptest.NewRequest("POST", "/v1/messages", nil)
+	req.Header.Set("Authorization", "Bearer wrong-key-wrong-key-wrong")
+	req.Header.Set("X-Api-Key", testKey)
+	rec := httptest.NewRecorder()
+
+	m.Wrap(next).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized || next.called {
+		t.Fatalf("status %d, called %v", rec.Code, next.called)
 	}
 }

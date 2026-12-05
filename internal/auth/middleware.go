@@ -79,6 +79,18 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 			return
 		}
 
+		// 1b. x-api-key — Anthropic's SDKs and Claude Code with
+		// ANTHROPIC_API_KEY send the key here instead. The same keys, the
+		// same check; a request carrying both is decided by Authorization.
+		if secret := r.Header.Get("X-Api-Key"); secret != "" {
+			if label, valid := m.Keys.Lookup(strings.TrimSpace(secret)); valid {
+				m.forward(w, r, next, label)
+				return
+			}
+			m.reject(w, r, "invalid x-api-key")
+			return
+		}
+
 		reason := "no credential presented"
 
 		// 2. Cookie — browsers, and EventSource, which cannot set headers.
@@ -124,6 +136,7 @@ func (m *Middleware) forward(w http.ResponseWriter, r *http.Request, next http.H
 func stripCredentials(r *http.Request, label string) *http.Request {
 	out := r.Clone(ContextWithLabel(r.Context(), label))
 	out.Header.Del("Authorization")
+	out.Header.Del("X-Api-Key")
 	// The whole Cookie header goes: the gateway's own cookie is in there, and
 	// a viiwork node has no use for any of the rest.
 	out.Header.Del("Cookie")
@@ -190,7 +203,7 @@ func (m *Middleware) reject(w http.ResponseWriter, r *http.Request, reason strin
 }
 
 func wantsHTML(r *http.Request) bool {
-	if r.Header.Get("Authorization") != "" {
+	if r.Header.Get("Authorization") != "" || r.Header.Get("X-Api-Key") != "" {
 		return false
 	}
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
